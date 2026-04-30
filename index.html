@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>豐原醫院 - 急救盤智慧管理系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .view { display: none; }
+        .view.active { display: block; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        /* 簡單的動畫 */
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen pb-24">
+
+    <!-- Header -->
+    <header class="bg-blue-900 text-white p-4 sticky top-0 z-30 shadow-lg">
+        <div class="max-w-xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <button id="back-btn" class="hidden p-1 -ml-2" onclick="showView('dashboard')">
+                    <i data-lucide="chevron-left"></i>
+                </button>
+                <i data-lucide="activity" id="header-icon" class="w-5 h-5 text-blue-300"></i>
+                <h1 class="font-black text-lg tracking-tight" id="header-title">藥盤地圖</h1>
+            </div>
+            <div class="flex gap-4 items-center">
+                <button onclick="showView('admin')" class="p-2 opacity-70 hover:opacity-100"><i data-lucide="settings" class="w-5 h-5"></i></button>
+                <button onclick="showView('scan')" class="p-2 opacity-70 hover:opacity-100"><i data-lucide="qr-code" class="w-5 h-5"></i></button>
+                <button onclick="showView('logs')" class="p-2 opacity-70 hover:opacity-100"><i data-lucide="history" class="w-5 h-5"></i></button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-xl mx-auto p-4" id="main-content">
+        
+        <!-- 載入中 -->
+        <div id="loading-spinner" class="py-20 text-center">
+            <div class="inline-block animate-spin rounded-full h-10 w-10 border-4 border-blue-600 border-t-transparent mb-4"></div>
+            <p class="text-slate-500 font-bold">雲端資料同步中...</p>
+        </div>
+
+        <!-- 1. Dashboard View -->
+        <div id="view-dashboard" class="view space-y-4 fade-in">
+            <div class="relative">
+                <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4"></i>
+                <input id="search-input" class="w-full pl-10 pr-4 py-4 rounded-2xl border-none shadow-sm outline-none text-sm font-bold" placeholder="搜尋藥盤編號、單位名稱...">
+            </div>
+
+            <div class="bg-white p-1 rounded-2xl shadow-sm flex border border-slate-200">
+                <button id="tab-trays" onclick="setDashboardTab('trays')" class="flex-1 py-3 rounded-xl text-xs font-black bg-blue-600 text-white shadow-md">單位導覽</button>
+                <button id="tab-drugs" onclick="setDashboardTab('drugs')" class="flex-1 py-3 rounded-xl text-xs font-black text-slate-400">藥物彙整</button>
+            </div>
+
+            <div id="trays-container" class="grid grid-cols-1 gap-3"></div>
+            <div id="drugs-container" class="space-y-3 hidden"></div>
+        </div>
+
+        <!-- 2. Tray Detail View -->
+        <div id="view-tray-detail" class="view space-y-4 fade-in">
+            <div id="tray-info-card" class="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100"></div>
+            <div class="bg-white rounded-[2rem] shadow-sm border border-slate-100 overflow-hidden">
+                <div class="p-5 bg-slate-900 text-white font-black text-sm flex items-center justify-between">
+                    <div class="flex items-center gap-2"><i data-lucide="clipboard-list" class="w-4 h-4 text-blue-400"></i> 品項與效期明細</div>
+                </div>
+                <div id="tray-items-list" class="divide-y divide-slate-50 text-sm"></div>
+            </div>
+            <div id="signature-section" class="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100 space-y-5"></div>
+        </div>
+
+        <!-- 3. Logs View -->
+        <div id="view-logs" class="view space-y-3 fade-in">
+            <h2 class="font-black text-slate-800 text-lg px-1">全院流向日誌</h2>
+            <div id="logs-list" class="space-y-3"></div>
+        </div>
+
+        <!-- 4. Admin View -->
+        <div id="view-admin" class="view space-y-6 fade-in">
+            <div class="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-200">
+                <h2 class="text-xl font-black text-slate-800 mb-6 flex items-center gap-2">
+                    <i data-lucide="settings" class="w-6 h-6 text-blue-600"></i> 藥盒品項模板
+                </h2>
+                <div id="template-preview" class="space-y-6"></div>
+            </div>
+            <div class="bg-red-50 p-6 rounded-[2rem] border-2 border-dashed border-red-200 space-y-4 text-center">
+                <i data-lucide="alert-triangle" class="w-10 h-10 text-red-500 mx-auto"></i>
+                <h3 class="font-black text-red-600 text-lg">全院初始化</h3>
+                <p class="text-xs text-red-400 font-bold leading-relaxed">
+                    這會重設所有藥盤位置與內容。<br>特殊盤 (8盤)、一般盤 (29盤)
+                </p>
+                <button onclick="initializeAllTrays()" class="w-full bg-red-600 text-white py-4 rounded-2xl font-black shadow-xl">立即執行初始化</button>
+            </div>
+        </div>
+
+        <!-- 5. Scan View -->
+        <div id="view-scan" class="view bg-black aspect-[9/16] rounded-[3rem] flex flex-col items-center justify-center text-white relative overflow-hidden shadow-2xl fade-in">
+            <div class="w-64 h-64 border-4 border-blue-500/30 rounded-[2.5rem] flex items-center justify-center relative">
+               <i data-lucide="qr-code" class="w-40 h-40 opacity-10"></i>
+               <div class="absolute inset-0 border-4 border-blue-500 rounded-[2.5rem] animate-pulse"></div>
+            </div>
+            <p class="mt-8 font-black text-xl tracking-widest animate-bounce">掃描藥盤 QR Code</p>
+            <div class="mt-12 flex flex-col gap-3 w-full px-12" id="mock-scan-btns"></div>
+        </div>
+    </main>
+
+    <!-- Footer Nav -->
+    <nav class="fixed bottom-0 w-full bg-white/90 backdrop-blur-md border-t p-2 flex justify-around items-center z-30 shadow-2xl">
+        <button onclick="showView('dashboard'); setDashboardTab('trays');" class="nav-btn p-3 flex flex-col items-center text-blue-700" id="nav-trays">
+            <i data-lucide="layout-grid" class="w-6 h-6"></i>
+            <span class="text-[10px] mt-1 font-black">單位地圖</span>
+        </button>
+        <button onclick="showView('scan')" class="w-16 h-16 bg-blue-700 text-white rounded-2xl flex items-center justify-center shadow-xl -mt-12 border-4 border-white active:scale-90 transition-all">
+            <i data-lucide="qr-code"></i>
+        </button>
+        <button onclick="showView('dashboard'); setDashboardTab('drugs');" class="nav-btn p-3 flex flex-col items-center text-slate-300" id="nav-drugs">
+            <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+            <span class="text-[10px] mt-1 font-black">效期統計</span>
+        </button>
+    </nav>
+
+    <!-- Move Modal -->
+    <div id="move-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end justify-center hidden">
+        <div class="bg-white w-full max-w-md rounded-t-[3rem] p-8 shadow-2xl animate-in slide-in-from-bottom duration-300">
+            <div class="flex justify-between items-center mb-8">
+                <h3 class="font-black text-2xl text-slate-800 tracking-tight">藥盤發放目的地</h3>
+                <button onclick="toggleMoveModal(false)" class="bg-slate-100 p-2 rounded-full"><i data-lucide="x" class="w-6 h-6 text-slate-400"></i></button>
+            </div>
+            <div id="dept-list" class="grid grid-cols-2 gap-3 max-h-[60vh] overflow-y-auto pb-12 custom-scrollbar"></div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, addDoc, serverTimestamp, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        // Firebase Config
+        const firebaseConfig = {
+            apiKey: "AIzaSyDiimflWIVYlQ7YX27cX7KzFhF_nAG2OcY",
+            authDomain: "fyh-pharmacy-v2.firebaseapp.com",
+            projectId: "fyh-pharmacy-v2",
+            storageBucket: "fyh-pharmacy-v2.firebasestorage.app",
+            messagingSenderId: "965995209196",
+            appId: "1:965995209196:web:e037c9ccf61d5cdeb6e0c9"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = 'fyh-pharmacy-v2';
+
+        // 定義
+        const TRAY_TYPES = { SPECIAL: "特殊盤", GENERAL: "一般盤" };
+        const TEMPLATES = {
+            [TRAY_TYPES.SPECIAL]: [
+                { name: "Atropine (1mg/1ml/Amp)", total: 3 },
+                { name: "Adenocor (6mg/2ml/vial)", total: 3 },
+                { name: "Epinephrine (1mg/1ml/Amp)", total: 20 },
+                { name: "Cordarone (150mg/3ml/Amp)", total: 4 },
+                { name: "Norepinephrine (4mg/4ml/vial)", total: 4 },
+                { name: "MgSO4 (10％/20ml/Amp)", total: 1 },
+                { name: "Midatin (15mg/3ml/Amp)", total: 2 },
+                { name: "Fresofol (200mg/20ml/vial)", total: 2 },
+                { name: "Sodium Bicarbonate (20ml/amp)", total: 10 },
+                { name: "Glucose (50%G/W) (20ml/Amp)", total: 4 },
+                { name: "Vitacal (20ml/Amp)", total: 2 }
+            ],
+            [TRAY_TYPES.GENERAL]: [
+                { name: "Atropine (1mg/1ml/Amp)", total: 3 },
+                { name: "Adenocore (6mg/2ml/vial)", total: 3 },
+                { name: "Epinephrine (1mg/1ml/Amp)", total: 10 },
+                { name: "Cordarone (150mg/3ml/Amp)", total: 2 },
+                { name: "MgSO4 (10％/20ml/Amp)", total: 1 },
+                { name: "Midatin (15mg/3ml/Amp)", total: 2 },
+                { name: "Fresofol (200mg/20ml/vial)", total: 1 },
+                { name: "Sodium Bicarbonate (20ml/amp)", total: 10 },
+                { name: "Norepinephrine (1mg/ml 4ml)", total: 4 },
+                { name: "Glucose (50%G/W) (20ml/Amp)", total: 4 },
+                { name: "Vitacal (20ml/Amp)", total: 2 }
+            ]
+        };
+
+        const UNITS = {
+            SPECIAL: ["PICU", "1ICU", "2ICU", "3ICU", "心導管", "急診藥局", "急診藥局", "56W"],
+            GENERAL: [
+                "門診注射室", "牙科門診", "放射腫瘤科", "核子醫學科", "放射-高階攝影室", "放射-常規攝影室",
+                "第一洗腎室", "第二洗腎室", "DR", "13W", "13W", "15W", "16W", "17W", "18W", "19W", "22W",
+                "23W", "32W", "33W", "55W", "RCW-1", "RCW-2", "急診藥局", "急診藥局", "麻醉科", "胃鏡室", "藥庫", "藥庫"
+            ]
+        };
+
+        let state = {
+            trays: [],
+            logs: [],
+            currentView: 'dashboard',
+            dashboardTab: 'trays',
+            selectedTrayId: null,
+            searchTerm: '',
+            sigDispensed: false,
+            sigChecked: false
+        };
+
+        // --- 初始化 ---
+        window.onload = async () => {
+            lucide.createIcons();
+            try {
+                await signInAnonymously(auth);
+                startListeners();
+                renderTemplateAdmin();
+            } catch (err) {
+                console.error("Auth Error", err);
+            }
+        };
+
+        function startListeners() {
+            const traysRef = collection(db, 'artifacts', appId, 'public', 'data', 'trays');
+            const logsRef = collection(db, 'artifacts', appId, 'public', 'data', 'logs');
+
+            onSnapshot(traysRef, (snapshot) => {
+                state.trays = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                document.getElementById('loading-spinner').style.display = 'none';
+                renderDashboard();
+                if (state.selectedTrayId) renderTrayDetail();
+            });
+
+            onSnapshot(logsRef, (snapshot) => {
+                state.logs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+                    .sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0));
+                renderLogs();
+            });
+        }
+
+        // --- 視圖切換 ---
+        window.showView = (v) => {
+            state.currentView = v;
+            document.querySelectorAll('.view').forEach(el => el.classList.remove('active'));
+            document.getElementById(`view-${v}`).classList.add('active');
+            
+            // Header 調整
+            const backBtn = document.getElementById('back-btn');
+            const headerIcon = document.getElementById('header-icon');
+            const headerTitle = document.getElementById('header-title');
+
+            if (v === 'dashboard') {
+                backBtn.classList.add('hidden');
+                headerIcon.classList.remove('hidden');
+                headerTitle.textContent = state.dashboardTab === 'trays' ? "藥盤地圖" : "效期統計";
+            } else {
+                backBtn.classList.remove('hidden');
+                headerIcon.classList.add('hidden');
+                headerTitle.textContent = v === 'tray-detail' ? state.selectedTrayId : 
+                                       v === 'admin' ? "系統後台" : 
+                                       v === 'logs' ? "全院異動" : "掃描藥盤";
+            }
+            window.scrollTo(0,0);
+            lucide.createIcons();
+        };
+
+        window.setDashboardTab = (tab) => {
+            state.dashboardTab = tab;
+            const tTrays = document.getElementById('tab-trays');
+            const tDrugs = document.getElementById('tab-drugs');
+            const navTrays = document.getElementById('nav-trays');
+            const navDrugs = document.getElementById('nav-drugs');
+
+            if (tab === 'trays') {
+                tTrays.className = "flex-1 py-3 rounded-xl text-xs font-black bg-blue-600 text-white shadow-md";
+                tDrugs.className = "flex-1 py-3 rounded-xl text-xs font-black text-slate-400";
+                document.getElementById('trays-container').classList.remove('hidden');
+                document.getElementById('drugs-container').classList.add('hidden');
+                navTrays.className = "nav-btn p-3 flex flex-col items-center text-blue-700";
+                navDrugs.className = "nav-btn p-3 flex flex-col items-center text-slate-300";
+            } else {
+                tDrugs.className = "flex-1 py-3 rounded-xl text-xs font-black bg-blue-600 text-white shadow-md";
+                tTrays.className = "flex-1 py-3 rounded-xl text-xs font-black text-slate-400";
+                document.getElementById('trays-container').classList.add('hidden');
+                document.getElementById('drugs-container').classList.remove('hidden');
+                navDrugs.className = "nav-btn p-3 flex flex-col items-center text-blue-700";
+                navTrays.className = "nav-btn p-3 flex flex-col items-center text-slate-300";
+            }
+            renderDashboard();
+            showView('dashboard');
+        };
+
+        // --- 渲染功能 ---
+        function renderDashboard() {
+            if (state.dashboardTab === 'trays') {
+                const container = document.getElementById('trays-container');
+                container.innerHTML = '';
+                const filtered = state.trays.filter(t => t.id.includes(state.searchTerm) || t.location.includes(state.searchTerm));
+                
+                filtered.forEach(tray => {
+                    const nearest = getNearestExpiry(tray.items);
+                    const color = getStatusColor(nearest);
+                    const div = document.createElement('div');
+                    div.className = "bg-white p-5 rounded-[1.5rem] shadow-sm border border-slate-100 flex justify-between items-center active:scale-95 transition cursor-pointer";
+                    div.onclick = () => { state.selectedTrayId = tray.id; renderTrayDetail(); showView('tray-detail'); };
+                    div.innerHTML = `
+                        <div class="flex items-center gap-4">
+                            <div class="p-3 rounded-2xl ${tray.type === TRAY_TYPES.SPECIAL ? 'bg-purple-600' : 'bg-blue-600'} text-white shadow-lg">
+                                <i data-lucide="qr-code" class="w-6 h-6"></i>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <h3 class="font-black text-xl text-slate-800 leading-none">${tray.id}</h3>
+                                    <span class="text-[10px] px-2 py-0.5 bg-slate-100 rounded-full text-slate-400 font-black">${tray.type}</span>
+                                </div>
+                                <div class="text-xs text-slate-500 mt-2 flex items-center gap-3">
+                                    <span class="flex items-center font-bold text-slate-400"><i data-lucide="map-pin" class="w-3 h-3 mr-1"></i>${tray.location}</span>
+                                    <span class="${color}">${nearest}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <i data-lucide="chevron-right" class="text-slate-200"></i>
+                    `;
+                    container.appendChild(div);
+                });
+            } else {
+                renderDrugSummary();
+            }
+            lucide.createIcons();
+        }
+
+        function renderDrugSummary() {
+            const container = document.getElementById('drugs-container');
+            container.innerHTML = '';
+            const summary = {};
+            state.trays.forEach(tray => {
+                tray.items?.forEach(item => {
+                    if (!summary[item.name]) summary[item.name] = { total: 0, exps: {} };
+                    item.expiries?.forEach(exp => {
+                        summary[item.name].total += exp.count;
+                        if (!summary[item.name].exps[exp.date]) summary[item.name].exps[exp.date] = { count: 0, locs: [] };
+                        summary[item.name].exps[exp.date].count += exp.count;
+                        summary[item.name].exps[exp.date].locs.push({ id: tray.id, loc: tray.location, count: exp.count });
+                    });
+                });
+            });
+
+            Object.entries(summary).filter(([name]) => name.includes(state.searchTerm)).forEach(([name, data]) => {
+                const div = document.createElement('div');
+                div.className = "bg-white rounded-[1.5rem] shadow-sm border border-slate-100 overflow-hidden";
+                const isExp = state.expandedDrug === name;
+                div.innerHTML = `
+                    <div class="p-5 flex justify-between items-center cursor-pointer" onclick="window.toggleDrugExp('${name}')">
+                        <div>
+                            <h4 class="font-black text-slate-800">${name}</h4>
+                            <p class="text-[10px] text-slate-400 mt-1 font-bold">全院總量：<span class="text-blue-600">${data.total}</span></p>
+                        </div>
+                        <div class="bg-slate-50 p-2 rounded-full">
+                            <i data-lucide="${isExp ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4 text-slate-400"></i>
+                        </div>
+                    </div>
+                    ${isExp ? `
+                        <div class="px-5 pb-5 space-y-3 border-t border-slate-50 pt-4 bg-slate-50/50">
+                            ${Object.entries(data.exps).sort().map(([date, expData]) => `
+                                <div class="bg-white p-3 rounded-2xl border border-slate-100 text-xs shadow-sm">
+                                    <div class="flex justify-between font-black mb-2 border-b pb-2">
+                                        <span class="${getStatusColor(date)}">${date}</span>
+                                        <span class="bg-blue-50 text-blue-600 px-2 rounded-md">${expData.count} 支</span>
+                                    </div>
+                                    <div class="grid grid-cols-1 gap-1">
+                                        ${expData.locs.map(l => `
+                                            <div class="text-slate-500 flex justify-between items-center">
+                                                <span>${l.loc} (${l.id})</span>
+                                                <span class="font-mono text-slate-800">${l.count} 支</span>
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    ` : ''}
+                `;
+                container.appendChild(div);
+            });
+            lucide.createIcons();
+        }
+
+        function renderTrayDetail() {
+            const tray = state.trays.find(t => t.id === state.selectedTrayId);
+            if (!tray) return;
+
+            const card = document.getElementById('tray-info-card');
+            card.innerHTML = `
+                <div class="flex justify-between items-start mb-6">
+                    <div>
+                        <h2 class="text-3xl font-black text-slate-800 leading-tight">${tray.id}</h2>
+                        <span class="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-[10px] font-black uppercase">${tray.type}</span>
+                    </div>
+                    <div class="text-right">
+                        <div class="flex items-center gap-1 text-blue-600 font-black justify-end">
+                            <i data-lucide="map-pin" class="w-4 h-4"></i>
+                            <span class="text-lg">${tray.location}</span>
+                        </div>
+                        <p class="text-[10px] text-slate-400 font-bold mt-1 uppercase">Current Position</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="updateTrayLoc('${tray.id}', '急診藥局')" class="bg-slate-900 text-white py-4 rounded-2xl font-black text-sm active:bg-black transition">送回藥局</button>
+                    <button onclick="window.toggleMoveModal(true)" class="bg-blue-600 text-white py-4 rounded-2xl font-black text-sm active:bg-blue-800 transition">發放單位</button>
+                </div>
+            `;
+
+            const list = document.getElementById('tray-items-list');
+            list.innerHTML = '';
+            tray.items?.forEach(item => {
+                const itemDiv = document.createElement('div');
+                itemDiv.className = "p-5 hover:bg-slate-50 transition";
+                itemDiv.innerHTML = `
+                    <div class="flex justify-between mb-3 items-center">
+                        <span class="font-black text-slate-700">${item.name}</span>
+                        <span class="bg-slate-100 px-3 py-1 rounded-lg text-slate-500 font-mono font-bold">x ${item.total}</span>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        ${item.expiries?.map(e => `
+                            <div class="bg-white border border-slate-200 px-3 py-2 rounded-xl text-xs flex items-center gap-3 shadow-sm">
+                                <span class="font-mono font-black ${getStatusColor(e.date)}">${e.date}</span>
+                                <span class="text-slate-300">|</span>
+                                <span class="font-bold text-slate-400">支數: ${e.count}</span>
+                            </div>
+                        `).join('')}
+                        <button class="p-2 bg-blue-50 text-blue-600 rounded-xl border border-blue-100"><i data-lucide="plus" class="w-4 h-4"></i></button>
+                    </div>
+                `;
+                list.appendChild(itemDiv);
+            });
+
+            const sig = document.getElementById('signature-section');
+            sig.innerHTML = `
+                <h3 class="font-black text-slate-800 flex items-center gap-2 text-lg"><i data-lucide="pen-tool" class="w-5 h-5 text-blue-600"></i> 補藥核對雙人簽章</h3>
+                <div class="grid grid-cols-1 gap-4">
+                    <div class="border border-slate-100 rounded-2xl p-4 bg-slate-50 space-y-3">
+                        <div class="flex justify-between items-center font-black text-slate-500 text-xs">調劑藥師 <select class="bg-white border p-1 rounded"><option>張藥師</option><option>王藥師</option></select></div>
+                        <div onclick="window.sign('dispensed')" class="h-20 bg-white border border-dashed rounded-xl flex items-center justify-center cursor-pointer">
+                            ${state.sigDispensed ? '<span class="text-blue-600 font-black italic">已核署</span>' : '<span class="text-slate-300">點此簽署</span>'}
+                        </div>
+                    </div>
+                    <div class="border border-slate-100 rounded-2xl p-4 bg-slate-50 space-y-3">
+                        <div class="flex justify-between items-center font-black text-slate-500 text-xs">核對/組長 <select class="bg-white border p-1 rounded"><option>李藥師</option><option>林藥師</option></select></div>
+                        <div onclick="window.sign('checked')" class="h-20 bg-white border border-dashed rounded-xl flex items-center justify-center cursor-pointer">
+                            ${state.sigChecked ? '<span class="text-blue-600 font-black italic">已核署</span>' : '<span class="text-slate-300">點此簽署</span>'}
+                        </div>
+                    </div>
+                </div>
+                <button onclick="refillSave('${tray.id}')" ${(!state.sigDispensed || !state.sigChecked) ? 'disabled' : ''} class="w-full py-5 rounded-[1.5rem] font-black text-xl shadow-xl transition ${(!state.sigDispensed || !state.sigChecked) ? 'bg-slate-200 text-slate-400' : 'bg-green-600 text-white shadow-green-100'}">補藥完成並儲存</button>
+            `;
+            lucide.createIcons();
+        }
+
+        function renderLogs() {
+            const list = document.getElementById('logs-list');
+            list.innerHTML = '';
+            state.logs.forEach(log => {
+                const div = document.createElement('div');
+                div.className = "bg-white p-5 rounded-2xl shadow-sm border border-slate-100";
+                div.innerHTML = `
+                    <div class="flex justify-between mb-2">
+                        <span class="font-black text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">${log.trayId}</span>
+                        <span class="text-[10px] text-slate-400 font-bold">${log.time}</span>
+                    </div>
+                    <div class="text-sm text-slate-700 font-bold">${log.action}</div>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        function renderTemplateAdmin() {
+            const preview = document.getElementById('template-preview');
+            preview.innerHTML = '';
+            Object.entries(TEMPLATES).forEach(([type, items]) => {
+                const div = document.createElement('div');
+                div.innerHTML = `
+                    <h3 class="font-black text-blue-800 mb-3">${type} 標準品項</h3>
+                    <div class="bg-slate-50 rounded-2xl p-4 space-y-2">
+                        ${items.map(i => `<div class="flex justify-between text-xs font-bold border-b pb-2"><span>${i.name}</span><span class="text-blue-600">${i.total}</span></div>`).join('')}
+                    </div>
+                `;
+                preview.appendChild(div);
+            });
+            
+            // Mock 掃描按鈕
+            const mockContainer = document.getElementById('mock-scan-btns');
+            mockContainer.innerHTML = '';
+            ['特殊1', '一般1', '一般10'].forEach(id => {
+                const btn = document.createElement('button');
+                btn.className = "bg-blue-600 py-4 rounded-2xl font-black text-sm";
+                btn.textContent = `模擬掃描 [${id}]`;
+                btn.onclick = () => { 
+                    const t = state.trays.find(x => x.id === id);
+                    if (t) { state.selectedTrayId = t.id; renderTrayDetail(); showView('tray-detail'); }
+                };
+                mockContainer.appendChild(btn);
+            });
+        }
+
+        // --- 功能邏輯 ---
+        window.toggleDrugExp = (name) => {
+            state.expandedDrug = state.expandedDrug === name ? null : name;
+            renderDrugSummary();
+        };
+
+        window.toggleMoveModal = (show) => {
+            const modal = document.getElementById('move-modal');
+            modal.classList.toggle('hidden', !show);
+            if (show) {
+                const list = document.getElementById('dept-list');
+                list.innerHTML = '';
+                const tray = state.trays.find(t => t.id === state.selectedTrayId);
+                const unitPool = tray?.type === TRAY_TYPES.SPECIAL ? UNITS.SPECIAL : UNITS.GENERAL;
+                unitPool.forEach(u => {
+                    const btn = document.createElement('button');
+                    btn.className = "p-4 bg-slate-50 border border-slate-100 rounded-2xl text-xs font-black text-slate-600 hover:bg-blue-50";
+                    btn.textContent = u;
+                    btn.onclick = () => updateTrayLoc(tray.id, u);
+                    list.appendChild(btn);
+                });
+            }
+        };
+
+        window.sign = (type) => {
+            if (type === 'dispensed') state.sigDispensed = true;
+            else state.sigChecked = true;
+            renderTrayDetail();
+        };
+
+        async function updateTrayLoc(id, loc) {
+            const trayRef = doc(db, 'artifacts', appId, 'public', 'data', 'trays', id);
+            await updateDoc(trayRef, { location: loc });
+            await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'logs'), {
+                trayId: id, action: `發放至 ${loc}`, timestamp: serverTimestamp(), time: new Date().toLocaleString()
+            });
+            toggleMoveModal(false);
+            showView('dashboard');
+        }
+
+        async function refillSave(id) {
+            const trayRef = doc(db, 'artifacts', appId, 'public', 'data', 'trays', id);
+            await updateDoc(trayRef, { location: "急診藥局" });
+            await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'logs'), {
+                trayId: id, action: "補藥完成", dispensedBy: "藥師", checkedBy: "組長", timestamp: serverTimestamp(), time: new Date().toLocaleString()
+            });
+            state.sigDispensed = false; state.sigChecked = false;
+            showView('dashboard');
+        }
+
+        window.initializeAllTrays = async () => {
+            if (!confirm("這將清除現有資料並重設 37 個藥盤，確定嗎？")) return;
+            document.getElementById('loading-spinner').style.display = 'block';
+            
+            // 清除舊的
+            for (const t of state.trays) {
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'trays', t.id));
+            }
+
+            // 初始化特殊
+            for (let i = 0; i < UNITS.SPECIAL.length; i++) {
+                const id = `特殊${i+1}`;
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'trays', id), {
+                    id, type: TRAY_TYPES.SPECIAL, location: UNITS.SPECIAL[i],
+                    items: TEMPLATES[TRAY_TYPES.SPECIAL].map(i => ({ ...i, expiries: [{ date: "2026-12-31", count: i.total }] }))
+                });
+            }
+
+            // 初始化一般
+            for (let i = 0; i < UNITS.GENERAL.length; i++) {
+                const id = `一般${i+1}`;
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'trays', id), {
+                    id, type: TRAY_TYPES.GENERAL, location: UNITS.GENERAL[i],
+                    items: TEMPLATES[TRAY_TYPES.GENERAL].map(i => ({ ...i, expiries: [{ date: "2026-12-31", count: i.total }] }))
+                });
+            }
+            alert("初始化成功！");
+        };
+
+        // 搜尋
+        document.getElementById('search-input').oninput = (e) => {
+            state.searchTerm = e.target.value;
+            renderDashboard();
+        };
+
+        // 計算工具
+        function getNearestExpiry(items) {
+            if (!items) return "無效期";
+            const dates = items.flatMap(i => i.expiries?.map(e => e.date)).filter(d => d);
+            return dates.length ? dates.reduce((a, b) => a < b ? a : b) : "無效期";
+        }
+        function getStatusColor(exp) {
+            if (exp === "無效期") return "text-slate-300";
+            const diff = (new Date(exp) - new Date()) / (1000 * 60 * 60 * 24 * 30);
+            return diff < 0 ? "text-red-600 font-black" : (diff < 6 ? "text-orange-500 font-black" : "text-green-600");
+        }
+    </script>
+</body>
+</html>
